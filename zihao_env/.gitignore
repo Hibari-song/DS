@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.vscode/
+*.log
+outputs/
+recordings/
+results/
+*.csv
+*.bag

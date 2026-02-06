@@ -1,0 +1,86 @@
+# === 多传感器融合配置文件 ===
+# 下面定义了安装在无人船 (WAM-V) 上的传感器列表。
+# 注意：配置项的名字 (name, type) 等必须保持英文，否则系统会报错。
+
+# --- 相机组配置 (4个方向: 前左, 前右, 左侧, 右侧) ---
+wamv_camera:
+    # 1. 左前相机
+    - name: front_left_camera
+      visualize: True         # 是否在仿真中显示相机模型 (True 显示 / False 隐藏)
+      x: 0.75                 # 安装位置 X (米): 正数为船头方向
+      y: 0.1                  # 安装位置 Y (米): 正数为左舷方向
+      z: 1.5                  # 安装位置 Z (米): 距离水面/基座的高度
+      R: 0.0                  # 翻滚角 (Roll)
+      P: ${radians(15)}       # 俯仰角 (Pitch): 15度，稍微向下看水面
+      Y: 0.0                  # 偏航角 (Yaw): 0度，朝向正前方
+      post_Y: 0.0             # 后置偏航修正 (通常为0)
+
+    # 2. 右前相机
+    - name: front_right_camera
+      visualize: True
+      x: 0.75
+      y: -0.1                 # Y为负数表示在右舷
+      z: 1.5
+      R: 0.0
+      P: ${radians(15)}
+      Y: 0.0
+      post_Y: 0.0
+
+    # 3. 左侧相机 (用于看侧面环境)
+    - name: side_left_camera
+      visualize: True
+      x: 0.75
+      y: 0.3
+      z: 1.5
+      R: 0.0
+      P: ${radians(15)}
+      Y: ${radians(90)}       # Yaw 90度，朝向正左方
+      post_Y: 0.0
+
+    # 4. 右侧相机 (用于看侧面环境)
+    - name: side_right_camera
+      visualize: True
+      x: 0.75
+      y: -0.3
+      z: 1.5
+      R: 0.0
+      P: ${radians(15)}
+      Y: ${radians(-90)}      # Yaw -90度，朝向正右方
+      post_Y: 0.0
+
+# --- GPS 全球定位系统 ---
+wamv_gps:
+    - name: gps_wamv
+      x: -0.85                # GPS 安装在船尾位置 (X为负)
+      y: 0.0
+      z: 1.3
+      R: 0.0
+      P: 0.0
+      Y: 0.0
+
+# --- IMU 惯性测量单元 (陀螺仪/加速度计) ---
+wamv_imu:
+    - name: imu_wamv
+      x: 0.3
+      y: -0.2
+      z: 1.3
+      R: 0.0
+      P: 0.0
+      Y: 0.0
+
+# --- 激光雷达 (Lidar) ---
+lidar:
+    - name: lidar_wamv
+      type: 16_beam           # 雷达线数: 16线 (16_beam)
+      x: 0.7                  # 安装在船体靠前位置
+      y: 0.0
+      z: 1.8                  # 安装较高，视野更好
+      R: 0.0
+      P: ${radians(8)}        # 微微向下倾斜8度，以便扫描到近处水面障碍物
+      Y: 0.0
+      post_Y: 0.0
+
+# --- 水声通信/声纳接收器 ---
+wamv_pinger:
+    - sensor_name: receiver
+      position: 1.0 0 -1.0    # 安装在水下 (Z = -1.0)

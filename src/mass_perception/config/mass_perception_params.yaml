@@ -1,0 +1,137 @@
+# MASS Perception System Configuration
+# 海上自主水面船舶多源协同感知系统配置
+
+# ==================================================
+# Grid Map Settings (栅格地图设置)
+# ==================================================
+grid_map:
+  width: 4000.0          # 地图宽度 (m)
+  height: 4000.0         # 地图高度 (m)
+  resolution: 5.0        # 分辨率 (m/cell)
+  origin_x: -2000.0      # 原点X坐标
+  origin_y: -2000.0      # 原点Y坐标
+
+# ==================================================
+# Sensor Fusion Settings (传感器融合设置)
+# ==================================================
+sensor_fusion:
+  update_rate: 10.0     # 更新频率 (Hz)
+  decay_rate: 0.1       # 证据衰减率
+  algorithm_level: 3   # 算法迭代级别 (1-3)
+  local_map_enabled: true
+  local_map_forward: 2000.0
+  local_map_backward: 2000.0
+  local_map_half_width: 2000.0
+  local_map_resolution: 5.0
+  local_map_frame: wamv/base_link
+  local_map_radius: 2000.0
+  max_lidar_rate: 5.0
+  max_scan_rate: 5.0
+  
+  # LiDAR Configuration
+  lidar:
+    max_range: 120.0    # 最大探测距离 (m)
+    min_range: 0.5      # 最小探测距离 (m)
+    weight: 0.35        # 融合权重
+    
+  # Radar Configuration  
+  radar:
+    max_range: 200.0    # 最大探测距离 (m)
+    min_range: 1.0      # 最小探测距离 (m)
+    weight: 0.35        # 融合权重
+    
+  # Camera Configuration
+  camera:
+    max_range: 300.0    # 最大有效距离 (m)
+    min_range: 2.0      # 最小有效距离 (m)
+    weight: 0.30        # 融合权重
+    fov_horizontal: 90  # 水平视场角 (度)
+    fov_vertical: 60    # 垂直视场角 (度)
+
+# ==================================================
+# Environment Conditions (环境条件)
+# ==================================================
+environment:
+  # Weather: 0=CLEAR, 1=LIGHT_FOG, 2=DENSE_FOG, 3=RAIN, 4=HEAVY_RAIN, 5=SNOW
+  weather_condition: 0
+  
+  # Sea State (Douglas Scale): 0-6
+  sea_state: 2
+  
+  # Ambient light factor (0-1, 1=full daylight)
+  ambient_light: 1.0
+
+# ==================================================
+# Evidence Theory Settings (证据理论设置)
+# ==================================================
+evidence_theory:
+  # Conflict resolution threshold
+  conflict_threshold: 0.3
+  
+  # Minimum evidence weight
+  min_weight: 0.1
+  
+  # Unknown state threshold
+  unknown_threshold: 0.7
+
+# ==================================================
+# Target Discrimination Settings (目标辨识设置)
+# ==================================================
+target_discrimination:
+  # Frames needed to confirm a target
+  confirmation_threshold: 5
+  
+  # Frames missed before losing target
+  loss_threshold: 10
+  
+  # Association distance (m)
+  association_distance: 10.0
+  
+  # Wave detection parameters
+  wave_detection:
+    frequency_threshold: 0.5    # 振荡频率阈值
+    variance_range: [0.15, 0.4] # 方差范围
+    periodicity_threshold: 0.3  # 周期性阈值
+  algorithm_level: 3            # 算法迭代级别 (1-3)
+
+# ==================================================
+# Data Compression Settings (数据压缩设置)
+# ==================================================
+data_compression:
+  # Maximum cells to transmit
+  max_cells: 100
+  
+  # Maximum targets to transmit
+  max_targets: 20
+  
+  # Information value threshold
+  value_threshold: 0.3
+  
+  # Bandwidth limit (bytes/second)
+  bandwidth_limit: 10000
+  
+  # Update rate (Hz)
+  update_rate: 2.0
+  
+  # Use incremental compression
+  use_incremental: true
+  compression_level: 3          # 通信迭代级别 (1-3)
+  
+  # Change threshold for incremental updates
+  change_threshold: 0.1
+
+# ==================================================
+# Visualization Settings (可视化设置)
+# ==================================================
+visualization:
+  # Risk level colors (RGBA)
+  colors:
+    safe: [0.0, 1.0, 0.0, 0.3]        # 绿色 - 安全
+    low_risk: [1.0, 1.0, 0.0, 0.5]    # 黄色 - 低风险
+    medium_risk: [1.0, 0.5, 0.0, 0.6] # 橙色 - 中风险
+    high_risk: [1.0, 0.0, 0.0, 0.8]   # 红色 - 高风险
+    unknown: [0.5, 0.5, 0.5, 0.4]     # 灰色 - 未知
+  
+  # Marker sizes
+  marker_scale: 1.0
+  trajectory_width: 0.2

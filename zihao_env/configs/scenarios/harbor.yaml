@@ -1,0 +1,71 @@
+# ==============================================================================
+# VRX 场景配置文件
+# 定义目标类型、生成区域、数量范围
+# ==============================================================================
+
+# 场景基础信息
+scenario:
+  name: "harbor"
+  description: "港口场景 - 包含小船和浮标作为检测目标"
+  world_file: "perception_planning_scenario.sdf"
+  
+# WAM-V 起始位置 (用于计算相对位置)
+wamv:
+  spawn_x: -532
+  spawn_y: 162
+  spawn_z: 0
+  spawn_yaw: 1.0  # 朝向东
+
+# 目标生成区域 (相对于世界坐标)
+spawn_region:
+  center_x: -460
+  center_y: 162
+  radius: 80        # 生成半径 (米)
+  min_distance: 10  # 目标间最小距离 (米)
+
+# 目标类型定义
+target_types:
+  # 小船类型
+  - type: "small_boat"
+    models:
+      - "roboboat01"
+      - "roboboat02"
+    weight: 0.3           # 生成权重
+    z_offset: 0.0         # Z轴偏移
+    random_yaw: true      # 随机朝向
+    
+  # 圆形浮标
+  - type: "round_buoy"
+    models:
+      - "mb_round_buoy_orange"
+      - "mb_round_buoy_black"
+    weight: 0.4
+    z_offset: 0.0
+    random_yaw: false
+    fuel_uri: "https://fuel.gazebosim.org/1.0/openrobotics/models/"
+    
+  # 标记浮标
+  - type: "marker_buoy"
+    models:
+      - "mb_marker_buoy_red"
+      - "mb_marker_buoy_green"
+      - "mb_marker_buoy_black"
+      - "mb_marker_buoy_white"
+    weight: 0.3
+    z_offset: 0.0
+    random_yaw: false
+    fuel_uri: "https://fuel.gazebosim.org/1.0/openrobotics/models/"
+
+# 生成参数
+spawn_params:
+  min_targets: 5
+  max_targets: 15
+  default_targets: 8
+
+# 天气/环境参数 (可选)
+environment:
+  wave_gain: 0.5
+  wave_period: 7
+  wave_direction: 45
+  wind_speed: 4.0
+  wind_direction: 45

@@ -1,0 +1,39 @@
+# ROS 2 / colcon
+build/
+install/
+log/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Data & outputs
+zihao_env/datasets/
+zihao_env/outputs/
+zihao_env/recordings/
+zihao_env/results/
+
+# Logs
+*.log
+/tmp/
+
+# IDE / OS
+.vscode/
+.DS_Store
+
+# Local backups
+*.bak
+zihao_env/.git.bak/
+
+# Gazebo / ROS runtime
+.ros/
+.gz/
+
+# Misc
+*.swp
+
+# Upstream workspace deps (keep out of this repo)
+src/vrx/
+src/vrx_tracker/

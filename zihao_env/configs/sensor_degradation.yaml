@@ -1,0 +1,145 @@
+key# Sensor Degradation Configuration
+# 传感器降级参数配置
+# ================================
+
+# 全局设置
+global:
+  enabled: true
+  random_seed: null  # null表示随机
+
+# 相机降级
+camera:
+  enabled: true
+  input_topic: /wamv/sensors/cameras/front_left_camera_sensor/image_raw
+  output_topic: /sensors/camera/degraded
+  
+  # 高斯噪声
+  gaussian_noise:
+    enabled: true
+    mean: 0.0
+    std: 15.0  # 像素值标准差 (0-255)
+  
+  # 运动模糊
+  motion_blur:
+    enabled: true
+    kernel_size: 5  # 模糊核大小
+    angle: 0  # 模糊方向 (度), 0表示随机
+  
+  # 光照变化
+  brightness:
+    enabled: true
+    range: [-30, 30]  # 亮度调整范围
+  
+  # 雾效
+  fog:
+    enabled: true
+    density: 0.3  # 雾浓度 0-1
+    color: [200, 200, 200]  # 雾颜色 RGB
+  
+  # 随机遮挡 (模拟水花等)
+  occlusion:
+    enabled: false
+    probability: 0.1  # 遮挡概率
+    max_patches: 3
+    patch_size_range: [20, 50]
+
+# 激光雷达降级
+lidar:
+  enabled: true
+  input_topic: /wamv/sensors/lidars/lidar_wamv_sensor/scan/points
+  output_topic: /sensors/lidar/degraded
+  
+  # 随机丢点
+  dropout:
+    enabled: true
+    rate: 0.2  # 丢弃20%的点
+  
+  # 距离噪声
+  range_noise:
+    enabled: true
+    std: 0.05  # 米
+  
+  # 角度噪声
+  angle_noise:
+    enabled: true
+    std: 0.002  # 弧度
+  
+  # 最大距离限制 (模拟雾天)
+  max_range:
+    enabled: true
+    distance: 80.0  # 米
+  
+  # 强度噪声
+  intensity_noise:
+    enabled: true
+    std: 10.0
+
+# IMU降级
+imu:
+  enabled: false
+  input_topic: /wamv/sensors/imu/imu/data
+  output_topic: /sensors/imu/degraded
+  
+  # 加速度计噪声
+  accel_noise:
+    std: 0.1  # m/s^2
+  
+  # 陀螺仪噪声
+  gyro_noise:
+    std: 0.01  # rad/s
+  
+  # 零偏
+  bias:
+    accel: [0.05, 0.05, 0.1]
+    gyro: [0.001, 0.001, 0.002]
+
+# GPS降级
+gps:
+  enabled: false
+  input_topic: /wamv/sensors/gps/gps/fix
+  output_topic: /sensors/gps/degraded
+  
+  # 位置噪声
+  position_noise:
+    std: 2.0  # 米
+  
+  # 多路径效应
+  multipath:
+    enabled: true
+    probability: 0.1
+    max_error: 10.0  # 米
+
+# 预设场景
+presets:
+  clear:  # 晴天
+    camera:
+      gaussian_noise: {std: 5.0}
+      fog: {enabled: false}
+    lidar:
+      dropout: {rate: 0.05}
+      max_range: {distance: 150.0}
+  
+  foggy:  # 大雾
+    camera:
+      gaussian_noise: {std: 20.0}
+      fog: {enabled: true, density: 0.6}
+      brightness: {range: [-50, -20]}
+    lidar:
+      dropout: {rate: 0.3}
+      max_range: {distance: 40.0}
+  
+  rough_sea:  # 恶劣海况
+    camera:
+      motion_blur: {kernel_size: 9}
+      occlusion: {enabled: true, probability: 0.3}
+    lidar:
+      dropout: {rate: 0.4}
+      range_noise: {std: 0.15}
+  
+  night:  # 夜间
+    camera:
+      gaussian_noise: {std: 40.0}
+      brightness: {range: [-100, -60]}
+    lidar:
+      dropout: {rate: 0.1}
+      intensity_noise: {std: 30.0}

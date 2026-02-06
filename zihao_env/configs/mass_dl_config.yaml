@@ -1,0 +1,25 @@
+# MASS Deep Learning Perception Configuration
+# Use with mass_dl_perception_node.py
+
+model:
+  backend: "dummy"          # dummy | onnx
+  path: "~/vrx_ws/zihao_env/models/ship_detector.onnx"
+  input_size: [640, 640]
+  confidence: 0.25
+  iou: 0.45
+  class_names: ["ship", "buoy", "obstacle"]
+
+runtime:
+  publish_rate: 10.0
+  use_annotation: true
+  max_fps: 15
+
+topics:
+  input_image: "/wamv/sensors/cameras/front_left_camera_sensor/image_raw"
+  output_detections: "/mass/dl/detections"
+  output_annotated: "/mass/dl/annotated_image"
+
+video_test:
+  enabled: false
+  topic: "/mass/real_video/image_raw"
+  frame_id: "camera"
