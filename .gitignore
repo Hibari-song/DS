@@ -14,6 +14,18 @@ zihao_env/datasets/
 zihao_env/outputs/
 zihao_env/recordings/
 zihao_env/results/
+src/mass_perception/data/
+src/mass_perception/models*/
+src/mass_perception/results/
+
+# LaTeX build artifacts
+src/mass_perception/docs/*.aux
+src/mass_perception/docs/*.log
+src/mass_perception/docs/*.out
+src/mass_perception/docs/*.toc
+src/mass_perception/docs/*.fls
+src/mass_perception/docs/*.fdb_latexmk
+src/mass_perception/docs/*.synctex.gz
 
 # Logs
 *.log

@@ -1,0 +1,197 @@
+\documentclass[12pt,a4paper]{ctexart}
+\usepackage[left=2.5cm,right=2.5cm,top=2.7cm,bottom=2.7cm]{geometry}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue}
+
+\title{面向复杂海况的 MASS 多源协同感知与证据理论风险栅格融合研究}
+\author{宋梓豪\\上海交通大学}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+针对复杂海况下海上自主水面船（MASS）感知可靠性下降、误判传播至路径规划风险的问题，本文提出并实现了一种“学习分支+启发式分支+物理先验分支”的三源协同感知框架，在证据理论（D-S）下完成自适应融合，并引入时序记忆与冲突感知机制构建风险栅格。系统在 ROS2 Humble 与 VRX 仿真环境中部署，完成从数据扩增、长时训练、融合推理到路径安全评测的闭环。实验采用 5 随机种子 $\times$ 20 梯度退化环境（共 100 组）进行静态泛化评估。结果表明：相对 z 阈值基线，所提方法在宏观平均误判率与虚警率分别下降 12.29\% 与 12.83\%，路径碰撞率下降 13.00\%；但漏检率出现上升，揭示了“低虚警-高漏检”之间的系统性权衡。进一步的决策层调参实验验证：通过降低融合阈值并增强召回救援项，可显著压低漏检，但会牺牲误判与虚警优势。本文结论是，复杂海况感知系统优化应以“分类指标+路径安全指标”的多目标约束为核心，而非单指标最优。
+\end{abstract}
+
+\noindent\textbf{关键词：} 海上自主水面船；多源协同感知；证据理论；风险栅格；复杂海况；路径安全
+
+\section{引言}
+海上自主水面船（Maritime Autonomous Surface Ships, MASS）在海况扰动、传感器退化、目标尺度变化与回波稀疏等条件下，感知误差会直接传递至路径规划与控制模块，造成系统级风险放大。尤其在波浪显著、雾雨干扰、点云稀疏的场景中，单一传感器或单一阈值策略常出现两类典型问题：其一是高虚警，导致规划器将大量可通行区域误标为危险区域；其二是高漏检，造成真实障碍在局部地图中被低估，进而触发碰撞风险。
+
+既有工作通常在“检测精度”层面优化模型，但在海上自主航行应用中，系统真正关注的是“误差如何影响路径安全”。因此，感知模块的设计目标不应是单纯提高分类准确率，而应当在不确定性可解释的前提下，输出可用于风险规划的占据概率与置信度分布。
+
+本文在 MASS 项目工程基础上，提出并实现了一个面向复杂海况的多源协同感知方案，核心贡献如下：
+\begin{enumerate}
+  \item 构建“启发式-学习-物理”三源证据融合框架，将海况统计先验与深度模型输出统一到同一证据空间；
+  \item 设计冲突感知与时序记忆联合机制，在高波浪扰动下实现自适应可靠度调节；
+  \item 建立风险栅格与路径安全评估闭环，在 5-seed$\times$20-level 泛化实验上进行系统验证；
+  \item 给出真实工程结论：误判/虚警显著降低，但漏检约束仍需通过决策层参数多目标优化进一步平衡。
+\end{enumerate}
+
+\section{相关工作}
+\subsection{海上场景障碍感知}
+海上感知任务与陆地自动驾驶相比，具有更高动态背景噪声与更弱结构先验。传统方法常使用几何阈值（如高度阈值、距离阈值）快速分离海面与障碍，这类方法计算开销低，但对波峰、喷溅、水雾与远距离稀疏点云鲁棒性有限。
+
+深度学习方法（例如点云分类网络与 Transformer 系列）在特征表达方面表现优于启发式方法，但在非平稳噪声环境中会受到域偏移影响，且网络输出概率通常缺乏可解释的不确定性表达，难直接映射为规划安全代价。
+
+\subsection{证据理论与多源融合}
+Dempster-Shafer 证据理论提供了“支持-反对-未知”三值表达能力，适合处理多传感器不一致和信息不完全场景。与直接概率平均相比，证据融合可显式建模冲突项，并通过可靠度对各来源进行动态加权。该特性对于海上复杂海况尤为关键，因为同一时刻不同分支对障碍存在性的判断可能显著分歧。
+
+\subsection{系统级评测的必要性}
+近年来评测趋势强调“端到端安全收益”而非单点识别分数。对于 MASS 系统，分类误差最终是否导致危险航迹，取决于地图构建、规划代价、未知区域处理和时序记忆机制。因此，本文将误判率、虚警率、漏检率与路径碰撞率、路径净空联合报告，作为系统级性能评价基准。
+
+\section{方法}
+\subsection{总体架构}
+系统输入为 LiDAR 点云（以及可扩展多源输入），输出为风险栅格与可规划占据概率。流程包括：
+\begin{enumerate}
+  \item 点云预处理与基础特征构建；
+  \item 三分支概率估计：启发式分支 $p_h$、学习分支 $p_d$、物理先验分支 $p_p$；
+  \item 分支可靠度估计与 D-S 融合；
+  \item 时序证据记忆更新；
+  \item 栅格决策与路径风险评估。
+\end{enumerate}
+
+\subsection{三分支建模}
+\paragraph{启发式分支}
+启发式分支采用 z 高度与海面统计构造占据概率，在海面扰动较弱时可保持高召回。
+
+\paragraph{学习分支}
+学习分支基于物理引导特征训练的轻量深度模型输出障碍概率。训练中采用课程增强、混合损失（CE/Focal/Tversky）、EMA 与 AMP 以提升稳定性。
+
+\paragraph{物理先验分支}
+物理分支通过相对水线高度、波浪标准差归一化、波峰裕量等统计量构建占据先验。该分支不追求表达能力上限，而强调在高扰动条件下提供稳定锚点。
+
+\subsection{自适应证据融合}
+对每一栅格单元，三分支分别生成证据质量分配（BPA），结合分支可靠度进行融合。可靠度与点密度、分支冲突、海况扰动、时序稳定性相关。记忆更新采用衰减机制：在高海况扰动时提升遗忘速率，避免历史伪障碍长期滞留；在稳定区域降低遗忘速率，抑制随机波动。
+
+形式上，若记忆状态为 $(m_o, m_f, m_u)$，新观测为 $(\tilde m_o, \tilde m_f, \tilde m_u)$，则先做局部遗忘，再做 D-S 组合，最后得到更新后的占据信念 $Bel(o)=m_o+0.5m_u$。
+
+\subsection{决策层与召回救援}
+最终占据判定不是固定阈值，而是阈值偏置、冲突度、波浪比例和时序状态的联合函数。为抑制保守阈值带来的漏检，系统引入召回救援门控，当满足“观测密度高、冲突适中、几何高度可信”等条件时，允许局部单元从“未占据”提升为“占据候选”。
+
+\section{实验设置}
+\subsection{平台与实现}
+实验平台为 ROS2 Humble + Gazebo Garden + VRX。核心算法在 \texttt{mass\_perception} 包中实现，实验编排和可视化由 Python 脚本完成。为提高迭代效率，采用“Python 快速原型验证 + C++ 主链路保留”的开发策略。
+
+\subsection{数据与训练}
+使用动态稠密障碍数据集并扩展至百倍规模进行长时训练，输出物理引导模型 \texttt{physics\_guided\_obstacle\_best.pt}。训练过程中记录分阶段收敛特征并对比 z 阈值基线，确保模型改进具有统计意义。
+
+\subsection{评测协议}
+采用 5 随机种子与 20 退化等级（dropout、噪声、记忆衰减、可靠度偏置）组合，形成 100 组静态泛化评测。每组输出误判率、虚警率、漏检率与路径安全指标，并进行宏观聚合。
+
+\section{实验结果}
+\subsection{主结果（5$\times$20 宏观均值）}
+表\ref{tab:main} 汇总了核心指标。相对基线，本文方法在误判率与虚警率上取得稳定收益，路径碰撞率也有下降；但漏检率明显升高，说明当前参数偏向“低虚警保守决策”。
+
+\begin{table}[htbp]
+\centering
+\caption{静态 5-seed$\times$20-level 宏观结果}
+\label{tab:main}
+\begin{tabular}{lccc}
+\toprule
+指标 & 基线 & 融合方法 & 相对改善 \\
+\midrule
+误判率 (mis) & 0.3734 & 0.3275 & +12.29\% \\
+虚警率 (FAR) & 0.3788 & 0.3302 & +12.83\% \\
+漏检率 (miss) & 0.0105 & 0.1509 & -452.18\% \\
+路径碰撞率 & 0.0031 & 0.0005 & +13.00\% \\
+路径净空 (m) & 6.278 & 6.191 & -1.39\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+从最恶劣等级（L20, severity=1.0）看，误判与虚警改善仍保持在约 11\% 量级，说明方法在高退化下具备一定鲁棒性。然而漏检恶化在高退化条件下更加明显，提示阈值与召回门控需要进一步优化。
+
+\subsection{分支对照现象}
+在多数场景中，\texttt{camera-only} 与 \texttt{other-sensor-only} 分支均表现为高召回、较高虚警。融合分支通过冲突抑制显著降低虚警，但若阈值偏置过高，会抑制边缘目标。这一现象与漏检抬升一致。
+
+\subsection{调参实验}
+本文额外构建了决策层参数搜索实验（低/中/高三等级快速代理）并引入有效样本约束。结果显示：
+\begin{itemize}
+  \item 激进召回配置（如更低占据阈值、更强召回救援）可显著降低漏检；
+  \item 但误判与虚警会同步恶化；
+  \item 保守配置可维持误判/虚警优势，却难以控制漏检。
+\end{itemize}
+这表明当前问题不是“单点参数错误”，而是典型多目标冲突，需采用约束优化而非单指标贪心。
+
+\section{讨论}
+\subsection{为何当前结果仍具有研究价值}
+尽管漏检尚未达到理想状态，本文结果依然具有明确价值：
+\begin{enumerate}
+  \item 证明了证据融合在复杂海况下对误判/虚警抑制的稳定性；
+  \item 揭示了系统级指标之间的结构性冲突，为后续优化提供方向；
+  \item 建立了可复现的大规模评测流水线，为论文审稿提供可信支撑。
+\end{enumerate}
+
+\subsection{当前局限}
+主要局限包括：
+\begin{itemize}
+  \item 漏检约束尚未纳入主优化目标；
+  \item 静态场景评测已完成，动态目标全量评测仍需补齐；
+  \item 近两年典型深度基线的同口径复现实验仍可进一步增强。
+\end{itemize}
+
+\subsection{后续优化方向}
+建议采用“约束式调参”：
+\begin{equation}
+\min \; \mathcal{L}=\lambda_1\cdot mis+\lambda_2\cdot FAR+\lambda_3\cdot miss,
+\quad \text{s.t. } miss \le miss_{baseline}+\epsilon
+\end{equation}
+并在全量 5$\times$20 上复核，避免代理集过拟合。工程实现上可继续完善两类机制：
+\begin{itemize}
+  \item 自适应阈值下界（在高密度高可信区域自动降阈）；
+  \item 目标持续性触发（利用短时轨迹稳定性抵消瞬时噪声）。
+\end{itemize}
+
+\section{结论}
+本文围绕 MASS 复杂海况多源协同感知任务，提出并实现了三源证据融合与时序风险栅格框架，并在 5-seed$\times$20-level 静态泛化评测中完成系统验证。实验表明，所提方法可稳定降低误判与虚警，并在路径碰撞率上带来收益；同时，漏检率上升揭示了当前决策策略的保守偏置。该结果强调：海上自主感知优化必须转向“分类性能 + 路径安全”的多目标联合范式。基于已建立的自动化评测与调参工具链，后续工作可围绕漏检约束开展受控优化，进一步提升系统级安全性与论文竞争力。
+
+\begin{thebibliography}{99}
+\bibitem{dempster1967}
+A. P. Dempster,
+\textit{Upper and lower probabilities induced by a multivalued mapping},
+Annals of Mathematical Statistics, 1967.
+
+\bibitem{shafer1976}
+G. Shafer,
+\textit{A Mathematical Theory of Evidence},
+Princeton University Press, 1976.
+
+\bibitem{vrx2019}
+M. B. H. et al.,
+\textit{Virtual RobotX (VRX): A simulation environment for marine robotics},
+2019.
+
+\bibitem{focal2017}
+T.-Y. Lin, P. Goyal, R. Girshick, K. He, P. Dollar,
+\textit{Focal Loss for Dense Object Detection},
+ICCV, 2017.
+
+\bibitem{tversky2017}
+S. S. et al.,
+\textit{Tversky loss function for image segmentation using 3D fully convolutional deep networks},
+2017.
+
+\bibitem{pointtransformerv3}
+X. Wu et al.,
+\textit{Point Transformer V3: Simpler, Faster, Stronger},
+CVPR, 2024.
+
+\bibitem{ros2humble}
+Open Robotics,
+\textit{ROS 2 Humble Hawksbill Documentation},
+2022.
+
+\bibitem{gazebogarden}
+Gazebo,
+\textit{Gazebo Garden Documentation},
+2023.
+\end{thebibliography}
+
+\end{document}

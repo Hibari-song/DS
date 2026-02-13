@@ -129,17 +129,120 @@ def generate_launch_description():
     declare_local_map_frame = DeclareLaunchArgument(
         'local_map_frame', default_value='wamv/base_link',
         description='Local map frame id')
+
+    # Multi-source sensor parameters (多源传感器参数)
+    declare_lidar_enabled = DeclareLaunchArgument(
+        'lidar_enabled', default_value='true',
+        description='Enable LiDAR sensor (true/false)')
+
+    declare_radar_enabled = DeclareLaunchArgument(
+        'radar_enabled', default_value='true',
+        description='Enable Radar sensor (true/false)')
+
+    declare_camera_enabled = DeclareLaunchArgument(
+        'camera_enabled', default_value='true',
+        description='Enable Camera sensor (true/false)')
+
+    declare_max_radar_rate = DeclareLaunchArgument(
+        'max_radar_rate', default_value='10.0',
+        description='Max Radar processing rate (Hz)')
+
+    declare_max_camera_rate = DeclareLaunchArgument(
+        'max_camera_rate', default_value='5.0',
+        description='Max Camera processing rate (Hz)')
+
+    declare_radar_max_range = DeclareLaunchArgument(
+        'radar_max_range', default_value='200.0',
+        description='Radar max detection range (m)')
+
+    declare_radar_fov = DeclareLaunchArgument(
+        'radar_fov', default_value='120.0',
+        description='Radar field of view (degrees)')
+
+    declare_camera_max_range = DeclareLaunchArgument(
+        'camera_max_range', default_value='300.0',
+        description='Camera max effective range (m)')
+
+    declare_camera_fov_h = DeclareLaunchArgument(
+        'camera_fov_h', default_value='90.0',
+        description='Camera horizontal field of view (degrees)')
+
+    declare_ambient_light = DeclareLaunchArgument(
+        'ambient_light', default_value='1.0',
+        description='Ambient light factor (0-1, 1=full daylight)')
+
+    declare_sensor_health_timeout = DeclareLaunchArgument(
+        'sensor_health_timeout', default_value='3.0',
+        description='Sensor data timeout before marked unhealthy (s)')
+
+    declare_use_gps_imu_pose = DeclareLaunchArgument(
+        'use_gps_imu_pose', default_value='true',
+        description='Use GPS+IMU as primary vehicle pose source (true/false)')
+
+    declare_fusion_conflict_threshold = DeclareLaunchArgument(
+        'fusion_conflict_threshold', default_value='0.3',
+        description='D-S conflict resolution threshold')
+
+    declare_physics_consistency_enabled = DeclareLaunchArgument(
+        'physics_consistency_enabled', default_value='true',
+        description='Enable physics-consistency stabilization (true/false)')
+
+    declare_physics_smoothing_base = DeclareLaunchArgument(
+        'physics_smoothing_base', default_value='0.28',
+        description='Base EMA smoothing factor for fused BPA (0-1)')
+
+    declare_physics_persistence_gain = DeclareLaunchArgument(
+        'physics_persistence_gain', default_value='0.55',
+        description='Static obstacle persistence gain (0-1)')
+
+    declare_physics_unknown_rise_limit = DeclareLaunchArgument(
+        'physics_unknown_rise_limit', default_value='0.08',
+        description='Max unknown increase per update (0-1)')
+
+    declare_physics_conflict_unknown_gain = DeclareLaunchArgument(
+        'physics_conflict_unknown_gain', default_value='0.35',
+        description='Conflict-to-unknown gain (0-1)')
+
+    declare_warning_enter_threshold = DeclareLaunchArgument(
+        'warning_enter_threshold', default_value='0.35',
+        description='Warning state enter threshold for occupied probability')
+
+    declare_warning_exit_threshold = DeclareLaunchArgument(
+        'warning_exit_threshold', default_value='0.25',
+        description='Warning state exit threshold for occupied probability')
+
+    declare_danger_enter_threshold = DeclareLaunchArgument(
+        'danger_enter_threshold', default_value='0.65',
+        description='Danger state enter threshold for occupied probability')
+
+    declare_danger_exit_threshold = DeclareLaunchArgument(
+        'danger_exit_threshold', default_value='0.55',
+        description='Danger state exit threshold for occupied probability')
+
+    declare_unknown_enter_threshold = DeclareLaunchArgument(
+        'unknown_enter_threshold', default_value='0.72',
+        description='Unknown state enter threshold')
+
+    declare_unknown_exit_threshold = DeclareLaunchArgument(
+        'unknown_exit_threshold', default_value='0.62',
+        description='Unknown state exit threshold')
+
+    declare_safe_enter_threshold = DeclareLaunchArgument(
+        'safe_enter_threshold', default_value='0.56',
+        description='Safe state enter threshold for free probability')
+
+    declare_safe_exit_threshold = DeclareLaunchArgument(
+        'safe_exit_threshold', default_value='0.48',
+        description='Safe state exit threshold for free probability')
     
-    # 共享参数
+    # 共享参数 (origin自动在C++节点中计算为-width/2, -height/2)
     common_params = {
         'grid_width': LaunchConfiguration('grid_width'),
         'grid_height': LaunchConfiguration('grid_height'),
         'grid_resolution': LaunchConfiguration('grid_resolution'),
-        'origin_x': -2000.0,
-        'origin_y': -2000.0,
     }
     
-    # 传感器融合节点
+    # 传感器融合节点 (多源: LiDAR + Radar + Camera)
     sensor_fusion_node = Node(
         package='mass_perception',
         executable='sensor_fusion_node',
@@ -151,8 +254,25 @@ def generate_launch_description():
                 'update_rate': LaunchConfiguration('fusion_update_rate'),
                 'weather_condition': LaunchConfiguration('weather_condition'),
                 'sea_state': LaunchConfiguration('sea_state'),
+                'ambient_light': LaunchConfiguration('ambient_light'),
                 'algorithm_level': LaunchConfiguration('algorithm_level'),
+                # Sensor enable flags
+                'lidar_enabled': LaunchConfiguration('lidar_enabled'),
+                'radar_enabled': LaunchConfiguration('radar_enabled'),
+                'camera_enabled': LaunchConfiguration('camera_enabled'),
+                # LiDAR params
                 'prefer_scan': LaunchConfiguration('prefer_scan'),
+                'max_lidar_rate': LaunchConfiguration('max_lidar_rate'),
+                'max_scan_rate': LaunchConfiguration('max_scan_rate'),
+                # Radar params
+                'max_radar_rate': LaunchConfiguration('max_radar_rate'),
+                'radar_max_range': LaunchConfiguration('radar_max_range'),
+                'radar_fov': LaunchConfiguration('radar_fov'),
+                # Camera params
+                'max_camera_rate': LaunchConfiguration('max_camera_rate'),
+                'camera_max_range': LaunchConfiguration('camera_max_range'),
+                'camera_fov_h': LaunchConfiguration('camera_fov_h'),
+                # Local map
                 'local_map_enabled': LaunchConfiguration('local_map_enabled'),
                 'local_map_forward': LaunchConfiguration('local_map_forward'),
                 'local_map_backward': LaunchConfiguration('local_map_backward'),
@@ -160,17 +280,43 @@ def generate_launch_description():
                 'local_map_resolution': LaunchConfiguration('local_map_resolution'),
                 'local_map_frame': LaunchConfiguration('local_map_frame'),
                 'local_map_radius': LaunchConfiguration('local_map_radius'),
-                'max_lidar_rate': LaunchConfiguration('max_lidar_rate'),
-                'max_scan_rate': LaunchConfiguration('max_scan_rate'),
+                # Temporal stability
                 'use_temporal_stability': LaunchConfiguration('use_temporal_stability'),
                 'stability_weight': LaunchConfiguration('stability_weight'),
                 'unknown_penalty': LaunchConfiguration('unknown_penalty'),
+                # Fusion
+                'fusion_conflict_threshold': LaunchConfiguration('fusion_conflict_threshold'),
+                'sensor_health_timeout': LaunchConfiguration('sensor_health_timeout'),
+                'use_gps_imu_pose': LaunchConfiguration('use_gps_imu_pose'),
+                # Physics-consistency stabilization
+                'physics_consistency_enabled': LaunchConfiguration('physics_consistency_enabled'),
+                'physics_smoothing_base': LaunchConfiguration('physics_smoothing_base'),
+                'physics_persistence_gain': LaunchConfiguration('physics_persistence_gain'),
+                'physics_unknown_rise_limit': LaunchConfiguration('physics_unknown_rise_limit'),
+                'physics_conflict_unknown_gain': LaunchConfiguration('physics_conflict_unknown_gain'),
+                # Hysteresis thresholds
+                'warning_enter_threshold': LaunchConfiguration('warning_enter_threshold'),
+                'warning_exit_threshold': LaunchConfiguration('warning_exit_threshold'),
+                'danger_enter_threshold': LaunchConfiguration('danger_enter_threshold'),
+                'danger_exit_threshold': LaunchConfiguration('danger_exit_threshold'),
+                'unknown_enter_threshold': LaunchConfiguration('unknown_enter_threshold'),
+                'unknown_exit_threshold': LaunchConfiguration('unknown_exit_threshold'),
+                'safe_enter_threshold': LaunchConfiguration('safe_enter_threshold'),
+                'safe_exit_threshold': LaunchConfiguration('safe_exit_threshold'),
             }
         ],
         remappings=[
+            # LiDAR topics
             ('lidar_points', '/wamv/sensors/lidars/lidar_wamv_sensor/points'),
             ('lidar_scan', '/wamv/sensors/lidars/lidar_wamv_sensor/scan'),
+            # Radar topics
+            ('radar_points', '/wamv/sensors/radar/points'),
+            # Camera detection topics (检测结果投影点)
+            ('camera_detections', '/wamv/sensors/cameras/camera_wamv_sensor/detections'),
+            # Pose
             ('wamv_pose', '/wamv/pose'),
+            ('wamv_gps', '/wamv/sensors/gps/gps/fix'),
+            ('wamv_imu', '/wamv/sensors/imu/imu/data'),
         ]
     )
     
@@ -241,6 +387,33 @@ def generate_launch_description():
         declare_use_temporal_stability,
         declare_stability_weight,
         declare_unknown_penalty,
+        # Multi-source sensor params
+        declare_lidar_enabled,
+        declare_radar_enabled,
+        declare_camera_enabled,
+        declare_max_radar_rate,
+        declare_max_camera_rate,
+        declare_radar_max_range,
+        declare_radar_fov,
+        declare_camera_max_range,
+        declare_camera_fov_h,
+        declare_ambient_light,
+        declare_sensor_health_timeout,
+        declare_use_gps_imu_pose,
+        declare_fusion_conflict_threshold,
+        declare_physics_consistency_enabled,
+        declare_physics_smoothing_base,
+        declare_physics_persistence_gain,
+        declare_physics_unknown_rise_limit,
+        declare_physics_conflict_unknown_gain,
+        declare_warning_enter_threshold,
+        declare_warning_exit_threshold,
+        declare_danger_enter_threshold,
+        declare_danger_exit_threshold,
+        declare_unknown_enter_threshold,
+        declare_unknown_exit_threshold,
+        declare_safe_enter_threshold,
+        declare_safe_exit_threshold,
         
         # 节点
         sensor_fusion_node,

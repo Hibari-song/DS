@@ -19,6 +19,7 @@ find_package(nav_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(tf2_msgs REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(cv_bridge REQUIRED)
 find_package(image_transport REQUIRED)
@@ -45,6 +46,7 @@ set(DEPENDENCIES
   visualization_msgs
   tf2
   tf2_ros
+  tf2_msgs
   tf2_geometry_msgs
   cv_bridge
   image_transport
@@ -197,6 +199,12 @@ install(DIRECTORY include/
 
 install(DIRECTORY launch config
   DESTINATION share/${PROJECT_NAME}
+)
+
+# Install Python visualization scripts
+install(PROGRAMS
+  scripts/mass_viz_chinese.py
+  DESTINATION lib/${PROJECT_NAME}
 )
 
 if(BUILD_TESTING)

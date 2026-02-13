@@ -5,11 +5,10 @@
 # Grid Map Settings (栅格地图设置)
 # ==================================================
 grid_map:
-  width: 4000.0          # 地图宽度 (m)
-  height: 4000.0         # 地图高度 (m)
-  resolution: 5.0        # 分辨率 (m/cell)
-  origin_x: -2000.0      # 原点X坐标
-  origin_y: -2000.0      # 原点Y坐标
+  width: 400.0           # 地图宽度 (m) - VRX场景400m足够
+  height: 400.0          # 地图高度 (m)
+  resolution: 2.0        # 分辨率 (m/cell)
+  # origin自动计算为 -width/2, -height/2，确保船舶在栅格中心
 
 # ==================================================
 # Sensor Fusion Settings (传感器融合设置)
@@ -17,7 +16,35 @@ grid_map:
 sensor_fusion:
   update_rate: 10.0     # 更新频率 (Hz)
   decay_rate: 0.1       # 证据衰减率
-  algorithm_level: 3   # 算法迭代级别 (1-3)
+  algorithm_level: 3    # 算法迭代级别 (1-3)
+  
+  # 多源传感器独立开关
+  lidar_enabled: true
+  radar_enabled: true
+  camera_enabled: true
+  
+  # 融合参数
+  fusion_conflict_threshold: 0.3  # D-S冲突消解阈值
+  sensor_health_timeout: 3.0      # 传感器数据超时 (s)
+  
+  # 物理一致性稳定化 (抑制warning区域抖动)
+  physics_consistency_enabled: true
+  physics_smoothing_base: 0.28
+  physics_persistence_gain: 0.55
+  physics_unknown_rise_limit: 0.08
+  physics_conflict_unknown_gain: 0.35
+  
+  # 状态滞回阈值 (进入阈值 > 退出阈值)
+  warning_enter_threshold: 0.35
+  warning_exit_threshold: 0.25
+  danger_enter_threshold: 0.65
+  danger_exit_threshold: 0.55
+  unknown_enter_threshold: 0.72
+  unknown_exit_threshold: 0.62
+  safe_enter_threshold: 0.56
+  safe_exit_threshold: 0.48
+  
+  # 局部地图
   local_map_enabled: true
   local_map_forward: 2000.0
   local_map_backward: 2000.0
@@ -25,26 +52,32 @@ sensor_fusion:
   local_map_resolution: 5.0
   local_map_frame: wamv/base_link
   local_map_radius: 2000.0
-  max_lidar_rate: 5.0
-  max_scan_rate: 5.0
+  
+  # 时间稳定性加权
+  use_temporal_stability: true
+  stability_weight: 0.3
+  unknown_penalty: 0.15
   
   # LiDAR Configuration
   lidar:
     max_range: 120.0    # 最大探测距离 (m)
     min_range: 0.5      # 最小探测距离 (m)
-    weight: 0.35        # 融合权重
+    max_rate: 5.0       # 最大处理频率 (Hz)
+    prefer_scan: true   # 优先使用LaserScan
+    scan_fallback_timeout: 1.0  # LaserScan回退超时 (s)
     
   # Radar Configuration  
   radar:
     max_range: 200.0    # 最大探测距离 (m)
     min_range: 1.0      # 最小探测距离 (m)
-    weight: 0.35        # 融合权重
+    max_rate: 10.0      # 最大处理频率 (Hz)
+    fov: 120.0          # 视场角 (度)
     
   # Camera Configuration
   camera:
     max_range: 300.0    # 最大有效距离 (m)
     min_range: 2.0      # 最小有效距离 (m)
-    weight: 0.30        # 融合权重
+    max_rate: 5.0       # 最大处理频率 (Hz)
     fov_horizontal: 90  # 水平视场角 (度)
     fov_vertical: 60    # 垂直视场角 (度)
 

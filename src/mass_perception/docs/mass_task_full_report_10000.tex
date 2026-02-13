@@ -1,0 +1,339 @@
+\documentclass[12pt,a4paper]{ctexart}
+\usepackage[left=2.4cm,right=2.4cm,top=2.6cm,bottom=2.6cm]{geometry}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue}
+
+\title{MASS 多源协同感知系统阶段性任务万字技术报告\\\large （VRX 静态场景、深度学习训练、证据理论融合与泛化评测）}
+\author{宋梓豪 \quad 上海交通大学}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{任务背景与目标界定}
+本报告用于系统性总结本阶段在 MASS（Maritime Autonomous Surface Ships）多源协同感知项目中的核心工作，重点覆盖从“可运行”到“可对比、可复现、可论文化”这一跃迁过程。项目主体运行于 ROS2 Humble + Gazebo Garden + VRX 仿真环境，核心包为 \texttt{mass\_perception}，主干算法由 C++17 与 Python3 协同完成。其中 C++ 负责高实时、主链路融合逻辑，Python 负责快速原型、训练与实验编排。
+
+本阶段的任务并非单一功能开发，而是多任务耦合推进：第一，构建可评测的静态障碍场景；第二，建立“深度学习感知 + 证据理论融合 + 风险栅格规划”闭环；第三，扩展训练规模并进行长训；第四，完成近似顶会口径的多组对照与泛化评估；第五，将工程产物组织为可汇报文档与可重跑脚本。项目在执行中持续强调三项约束：其一，调试效率优先，先 Python 原型后 C++ 固化；其二，对照组必须完整，不能只报告“最好结果”；其三，评估必须包含误判率、虚警率、漏检率、路径安全等多维指标，避免单指标优化造成伪提升。
+
+这一任务设定本身具有研究价值。传统海上障碍识别系统往往将“是否有障碍”作为终点，而本项目将“不确定性建模 + 栅格认知 + 规划安全”作为联合目标，即便出现局部误判，也要求全局路径风险可控，这与实际海上自主航行场景更一致。换言之，我们不是追求某个分类器分数，而是追求系统级安全收益。这一定位直接影响了后续算法设计、参数调优方向与实验指标选择。
+
+\section{工程环境与初始基线}
+\subsection{工作区与核心组件}
+工作区位于 \texttt{/home/zihao/vrx\_ws}。其中 \texttt{src/mass\_perception} 为核心包，包含：
+\begin{itemize}
+  \item 证据理论实现（\texttt{include/mass\_perception/evidence\_theory.hpp}）；
+  \item 风险栅格地图（\texttt{include/mass\_perception/grid\_map.hpp}）；
+  \item 传感器退化模型（\texttt{include/mass\_perception/sensor\_models.hpp}）；
+  \item 目标辨识（\texttt{include/mass\_perception/target\_discriminator.hpp}）；
+  \item 主融合节点（\texttt{src/sensor\_fusion\_node.cpp}）；
+  \item 中文可视化与实验脚本（\texttt{scripts/*.py}）。
+\end{itemize}
+VRX 平台位于 \texttt{src/vrx}，并使用 \texttt{sydney\_regatta} 系列世界作为仿真底盘。
+
+\subsection{初始状态与关键瓶颈}
+阶段初始时，系统虽然“能跑”，但并不具备论文级实验条件。具体瓶颈包括：
+\begin{itemize}
+  \item 场景中几乎无有效障碍物，导致识别指标失真；
+  \item 仅依赖 z 阈值过滤时，波浪与障碍存在混淆；
+  \item C++ 编译开销大，单次迭代慢，影响调参效率；
+  \item 可视化链路曾出现线程/GIL 相关阻塞问题；
+  \item 训练规模偏小，模型很快“收敛”，但泛化证据不足；
+  \item 缺乏统一的多环境、多随机种子自动评测流水线。
+\end{itemize}
+
+这些问题决定了本阶段策略：先把“实验基础设施”补齐，再讨论模型改进；先确保结果可信，再追求结果漂亮。
+
+\section{已完成工作总览}
+\subsection{仿真场景构建与障碍布置}
+在 \texttt{vrx\_gz/worlds} 下扩展并使用了障碍版本世界（\texttt{sydney\_regatta\_obstacles.sdf} 及其衍生场景），将浮标、船只、平台等目标分散布置在 WAM-V 周边中远距离区域，避免目标堆叠造成“分类任务过于简单”。
+
+障碍布置遵循以下原则：
+\begin{enumerate}
+  \item 空间分散，目标间距保持工程可识别又非极端稀疏；
+  \item 目标高度满足高于波浪过滤阈值要求，使 LiDAR 可形成稳定回波；
+  \item 同时包含小目标（浮标）与大目标（平台、船体）以覆盖尺度变化；
+  \item 保留足够可通行水域，为路径规划评估提供空间。
+\end{enumerate}
+
+这一步的价值在于把实验从“空场景自嗨”变为“有困难但可控”的真实评测环境。后续所有误判、漏检与路径安全统计都建立在这一基础上。
+
+\subsection{数据链路稳定化与可视化闭环}
+针对先前出现的线程阻塞、回调卡死、消息类型不匹配等问题，系统采用了更稳定的可视化与订阅模式：
+\begin{itemize}
+  \item Python 端使用 \texttt{matplotlib timer + rclpy.spin\_once} 驱动；
+  \item 避免 \texttt{threading.Thread + rclpy.spin} 组合带来的 GIL 风险；
+  \item 对 \texttt{/wamv/pose} 采用 \texttt{TFMessage} 解析链路；
+  \item 保持 \texttt{DISPLAY=:1} 的一致运行方式；
+  \item 对关键日志、模型、结果目录统一命名，便于批量对比。
+\end{itemize}
+
+此外，针对长时间运行下的“看起来没动静”问题，新增了进度可读脚本，使训练与评测状态从“靠猜”变成“可量化”。这类工程细节虽不显眼，却决定了长实验的可控性。
+
+\subsection{深度学习训练规模扩展与长训}
+本阶段完成了从中等规模训练到大规模长训的升级。核心做法包括：
+\begin{enumerate}
+  \item 编写数据扩增脚本，将动态稠密障碍数据集扩展至约百倍规模；
+  \item 在保留几何特征的同时增加物理引导特征（如相对水线高度、波浪似然等）；
+  \item 使用混合损失（CE/Focal/Tversky）并配合课程式退化增强；
+  \item 采用 AMP、EMA、OneCycle 学习率、梯度裁剪等稳定训练策略；
+  \item 将检查点、日志、结果 JSON 标准化输出，支持中断恢复和对比。
+\end{enumerate}
+
+长训日志显示模型在前期快速收益、中期缓慢改善、后期平台收敛，这与大规模二分类任务的一般规律一致。重要的是，本阶段不再以“单次最高点”作为结论，而是关注稳定区间均值与波动。对研究写作而言，这比一次偶然高分更有可信度。
+
+\subsection{证据理论栅格融合与自适应机制}
+在算法层面，系统形成了“启发式分支 + 学习分支 + 物理分支”的三源融合框架：
+\begin{itemize}
+  \item 启发式分支：基于 z 阈值与几何先验，具备高召回倾向；
+  \item 学习分支：深度模型输出占据概率，具备更强表征能力；
+  \item 物理分支：依据海面统计与波浪一致性构造先验概率。
+\end{itemize}
+
+融合层采用 D-S 证据组合与时间记忆机制，依据冲突度、稳定性、波浪比例、点密度等动态调节分支可靠度，最终在栅格层输出可规划的占据与不确定性分布。与传统“单帧阈值判定”不同，此机制把时序信息与不确定性显式引入决策过程，从而将分类结果与路径安全联系起来。
+
+\subsection{对照组体系完善}
+本阶段明确了多层对照：
+\begin{enumerate}
+  \item 传统基线：z-threshold 启发式（不融合）；
+  \item 单分支对照：camera-only 与 other-sensor-only；
+  \item 融合方法：adaptive fusion（证据理论 + 时序记忆）；
+  \item 泛化压力：多级退化场景（dropout + 噪声 + 记忆衰减 + 可靠度偏置）。
+\end{enumerate}
+
+这种对照体系保证了结论可解释：若融合方法改善误判和虚警，但漏检恶化，则问题可定位到阈值策略或召回救援机制，而不是“模型本身全错”。这为后续调参提供了明确方向。
+
+\section{大规模评测流水线与结果}
+\subsection{5-seed × 20-level 泛化评测框架}
+为贴近论文审稿口径，完成了多随机种子、多退化等级的系统化评测流水线。核心新增与改造包括：
+\begin{itemize}
+  \item \texttt{run\_static\_gradient\_generalization\_20x5.py}：总控 5 种随机种子与 20 个退化等级；
+  \item \texttt{run\_static\_gradient\_generalization\_20.py}：单种子 20 级评测，加入级别重试机制；
+  \item \texttt{summarize\_static\_gradient20\_5seed.py}：可读化中间进度与最终指标汇总；
+  \item 统一输出 \texttt{JSON/CSV/raw} 三类文件，支持后续表格与图表生成。
+\end{itemize}
+
+该流水线解决了“人工跑实验容易断、难追踪、难复现”的问题，尤其在长时间 batch 执行时，自动重试机制显著降低了因偶发仿真波动导致的任务失败率。
+
+\subsection{代表性最终结果（静态 5×20）}
+在当前参数设定下，宏观结果呈现为：
+\begin{itemize}
+  \item 误判率（misclassification）相对基线下降约 12\% 左右；
+  \item 虚警率（false alarm）相对基线下降约 12\% 左右；
+  \item 漏检率（miss rate）相对基线显著恶化；
+  \item 路径碰撞率有下降，但平均净空存在小幅回退。
+\end{itemize}
+
+这组结果体现了典型的精度-召回张力：融合策略在“抑制假阳性”方面表现突出，但阈值偏保守导致“真阳性被压制”，出现漏检升高。工程上这不是失败，而是非常可调的状态，因为问题集中在决策层参数而非特征表达彻底失效。
+
+\subsection{结果含义与研究价值}
+从研究角度看，这一结果至少给出三点有效结论：
+\begin{enumerate}
+  \item 证据理论融合并非“玄学增益”，其对误判与虚警的抑制是稳定且可复现的；
+  \item 漏检劣化主要来自决策门限与召回救援参数设置，不是模型表征能力崩溃；
+  \item 路径安全指标与分类指标并不完全一致，系统级最优需要多目标联合优化。
+\end{enumerate}
+
+因此，后续调参重点不是继续盲目加训，而是围绕决策层做受控搜索，找到“误判下降 + 漏检可控 + 路径风险下降”的 Pareto 边界。
+
+\section{调参工作与当前进展}
+\subsection{为何转向决策层调参}
+长训后的主模型已进入平台期，继续延长训练时间边际收益有限。与其将算力投入到“再多跑几百轮”，更有效的路线是调融合决策参数。原因很明确：
+\begin{itemize}
+  \item 主模型输出概率分布已相对稳定；
+  \item 漏检问题主要出现在最终阈值与时序门控阶段；
+  \item 决策层参数可快速评测、快速回归，迭代效率远高于重训模型。
+\end{itemize}
+
+这也是本阶段从“模型中心”转为“系统中心”的关键转向。
+
+\subsection{新增调参脚本与机制}
+新增脚本 \texttt{scripts/tune\_static\_fusion\_recall\_tradeoff.py}，用于在代表性海况等级下自动搜索参数组合，并按多目标评分排序。脚本核心能力包括：
+\begin{enumerate}
+  \item 固定模型，扫描 \texttt{occ\_threshold}、\texttt{fusion\_threshold\_bias}、\texttt{temporal\_recall\_boost}、\texttt{density\_recall\_gain}、\texttt{recall\_*} 等关键参数；
+  \item 在低/中/高三类退化等级上执行快速评估；
+  \item 汇总 mis/FAR/miss 改善率并计算加权综合分；
+  \item 自动输出逐条记录与排名文件；
+  \item 加入“无效评测自动重试 + 最小有效样本阈值”机制，剔除全零污染样本。
+\end{enumerate}
+
+这套机制将调参过程从“手工改参数 + 人眼看日志”升级为“程序化搜索 + 结构化排序”，显著提升了迭代质量。
+
+\subsection{调参中暴露的工程问题与修复}
+调参初期出现过一次典型故障：评测输出全零（\texttt{tp/tn/fp/fn=0}），误导脚本判定。排查后确认并非算法退化，而是仿真数据流中断（话题存在但无有效刷新）。为此做了三项修复：
+\begin{itemize}
+  \item 重启长期驻留的 VRX 进程，恢复 \texttt{/clock} 与 LiDAR 实时发布；
+  \item 在调参脚本中加入有效样本阈值检查；
+  \item 对失败评测自动重试，避免偶发异常直接终止整轮任务。
+\end{itemize}
+
+该修复确保后续参数排名建立在有效数据上，而不是被无效运行污染。
+
+\section{关键脚本与文件变更清单}
+\begin{longtable}{p{0.29\textwidth}p{0.67\textwidth}}
+\toprule
+文件路径 & 作用说明 \\
+\midrule
+\endhead
+\texttt{scripts/run\_static\_gradient\_generalization\_20.py} & 单种子 20 级泛化评测，新增 level 级重试参数与失败恢复逻辑。 \\
+\texttt{scripts/run\_static\_gradient\_generalization\_20x5.py} & 多种子总控脚本，支持 seed 级重试、聚合输出、宏观统计。 \\
+\texttt{scripts/summarize\_static\_gradient20\_5seed.py} & 人类可读的进度与结果摘要工具，快速查看完成率和关键指标。 \\
+\texttt{scripts/tune\_static\_fusion\_recall\_tradeoff.py} & 决策层多目标调参脚本，新增有效样本检测与重试机制。 \\
+\texttt{results/static\_gradient20\_5seed\_full/*} & 5-seed×20-level 全量评测结果（JSON/CSV/raw）。 \\
+\texttt{results/static\_tune\_recall\_tradeoff\_round2/*} & 当前轮调参结果目录，用于排名与参数选择。 \\
+\bottomrule
+\end{longtable}
+
+\section{实验方法细化}
+\subsection{指标定义}
+本阶段主要采用以下指标：
+\begin{itemize}
+  \item \textbf{误判率}：总体错误分类比例；
+  \item \textbf{虚警率}：将非障碍误判为障碍的比例；
+  \item \textbf{漏检率}：将障碍误判为非障碍的比例；
+  \item \textbf{路径碰撞率}：规划路径穿越真障碍的概率；
+  \item \textbf{平均净空}：路径与障碍最小距离的均值。
+\end{itemize}
+
+其中前三者反映感知层质量，后两者反映系统级安全收益。论文写作中应明确：感知指标改善不必然等价于路径指标改善，二者必须联合报告。
+
+\subsection{评分函数设计}
+在调参脚本中，采用加权综合分：
+\begin{equation}
+\text{Score}=\alpha\cdot \Delta_{mis}+\beta\cdot \Delta_{far}+\gamma\cdot \Delta_{miss}
+\end{equation}
+其中 $\Delta$ 表示相对改善率（基线减融合，再归一化）。若漏检恶化，则 $\Delta_{miss}<0$，分数会被惩罚。通过提高 $\gamma$ 可强调召回安全约束，避免“只追求低虚警”的偏置。
+
+\subsection{为何选低/中/高三等级做首轮筛选}
+全量 5×20 评估开销较大，不适合每次参数小改都完整运行。故先用三等级作为快速代理：
+\begin{itemize}
+  \item 低退化：评估无压力场景下是否过度保守；
+  \item 中退化：评估现实常态工况下的平衡性；
+  \item 高退化：评估极端海况下的鲁棒性底线。
+\end{itemize}
+
+若某参数在代理集合上表现稳定，再进入全量 5×20 验证。该两阶段流程显著减少无效计算。
+
+\section{阶段性经验总结}
+\subsection{关于“长训是否有意义”}
+本阶段给出的工程结论是：长训是必要但非充分条件。必要性在于它提升了模型概率输出稳定性，使融合层有更可靠输入；非充分性在于系统最终表现受决策阈值、时序记忆与不确定性处理强烈影响，单靠增加训练轮数无法自动解决漏检问题。
+
+\subsection{关于“创新点是否成立”}
+从当前结果看，创新点应表述为系统级而非单模块级：
+\begin{enumerate}
+  \item 提出面向海况不确定性的三源证据融合与时序记忆框架；
+  \item 将学习分支与物理先验在同一栅格决策层统一；
+  \item 以路径安全指标验证感知策略，而非只报告分类指标。
+\end{enumerate}
+
+这一路径相较“单纯分类器替换”更具应用解释力，也更贴合海上自主航行的实际风险控制需求。
+
+\subsection{关于“为何会出现漏检恶化”}
+漏检恶化并不反常。当前融合策略在冲突较高时更谨慎，叠加较高决策阈值与较弱召回救援，容易将边界障碍压成自由区，从而降低虚警但提高漏检。这是典型的保守阈值副作用。解决方法不是回退到粗糙启发式，而是通过阈值、救援门限、密度增益等参数使系统回到可接受平衡点。
+
+\section{可复现实验命令（阶段汇总）}
+\subsection{长训与模型}
+\begin{verbatim}
+cd ~/vrx_ws
+source /opt/ros/humble/setup.bash
+source ~/vrx_ws/install/setup.bash
+python3 -u ~/vrx_ws/src/mass_perception/scripts/train_physics_guided_obstacle_paper_long.py \
+  --dataset ~/vrx_ws/src/mass_perception/data/obstacle_dataset_dynamic_dense_x100.npz \
+  --out-dir ~/vrx_ws/src/mass_perception/models_x100_long/g0120_x100_e1000 \
+  --epochs 1000 --batch-size 4096 --lr 0.00035 --weight-decay 0.00012 --amp
+\end{verbatim}
+
+\subsection{全量泛化评测}
+\begin{verbatim}
+python3 ~/vrx_ws/src/mass_perception/scripts/run_static_gradient_generalization_20x5.py \
+  --model ~/vrx_ws/src/mass_perception/models_x100_long/g0120_x100_e1000/physics_guided_obstacle_best.pt \
+  --result-root ~/vrx_ws/src/mass_perception/results/static_gradient20_5seed_full \
+  --seeds 42,123,2025,314,2718 \
+  --levels 20 --runs-per-level 1 --duration 15 --ensure-world
+\end{verbatim}
+
+\subsection{可读化进度查询}
+\begin{verbatim}
+python3 ~/vrx_ws/src/mass_perception/scripts/summarize_static_gradient20_5seed.py \
+  --result-root ~/vrx_ws/src/mass_perception/results/static_gradient20_5seed_full
+\end{verbatim}
+
+\subsection{决策层调参}
+\begin{verbatim}
+python3 ~/vrx_ws/src/mass_perception/scripts/tune_static_fusion_recall_tradeoff.py \
+  --result-root ~/vrx_ws/src/mass_perception/results/static_tune_recall_tradeoff_round2 \
+  --duration 15 --runs 1 --levels 0.0,0.526,1.0 \
+  --eval-retry-max 2 --min-valid-cells 200 --ensure-world
+\end{verbatim}
+
+\section{后续工作计划}
+\subsection{短期（1--3 天）}
+\begin{enumerate}
+  \item 完成本轮调参排名收敛，选出 1--2 组候选参数；
+  \item 在全量 5×20 上复测候选，验证 \texttt{miss} 是否回落；
+  \item 固化默认 \texttt{eval\_extra\_base} 参数，更新主评测脚本。
+\end{enumerate}
+
+\subsection{中期（1--2 周）}
+\begin{enumerate}
+  \item 扩展到动态目标场景，评估轨迹级风险收益；
+  \item 引入近两年公开基线的同口径对照（至少 1--2 个）；
+  \item 形成论文图表：雷达图、退化曲线、误差条形图、路径可视化样例。
+\end{enumerate}
+
+\subsection{长期（论文化）}
+\begin{enumerate}
+  \item 强化“系统级安全收益”论证而非单点精度；
+  \item 补齐统计显著性与消融实验；
+  \item 将 Python 原型中稳定收益模块向 C++ 实时链路迁移。
+\end{enumerate}
+
+\section{风险与建议}
+\subsection{主要风险}
+\begin{itemize}
+  \item 仿真长时运行可能出现“话题存在但数据停更”；
+  \item 过度优化虚警会系统性牺牲漏检；
+  \item 单次运行结果波动可能误导参数选择。
+\end{itemize}
+
+\subsection{建议策略}
+\begin{itemize}
+  \item 将有效样本阈值检查作为评测硬约束；
+  \item 在评分函数中提升漏检惩罚权重，显式约束召回；
+  \item 参数决策坚持“先代理筛选，再全量验证”的双阶段流程；
+  \item 报告中始终联合呈现分类与路径指标，避免单维最优。
+\end{itemize}
+
+\section{结论}
+本阶段工作已经把 MASS 项目从“可演示原型”推进到“可系统评估平台”。主要成果不是某个单一分数，而是形成了可复现的实验链条：有场景、有模型、有融合、有对照、有大规模评估、有脚本化调参、有结果归档。通过这一链条我们明确识别出当前系统的真实优劣：误判与虚警显著改善，漏检仍需调参回收。该结论具有工程可执行性与论文可表达性，意味着项目已经进入“可控优化”阶段，而非“盲目试错”阶段。
+
+下一步最有价值的动作是：在不破坏误判/虚警优势的前提下，系统性降低漏检并复核路径净空，从而获得更均衡的系统级收益。一旦这一平衡点被稳定锁定，后续动态目标实验和论文撰写将具有坚实基础。
+
+\section*{附录A：阶段里程碑时间线（摘要）}
+\begin{enumerate}
+  \item 完成障碍场景搭建与 LiDAR 可见性验证；
+  \item 修复可视化阻塞与话题解析问题；
+  \item 扩展数据集并执行长训，获得稳定物理引导模型；
+  \item 建立静态 5-seed×20-level 泛化评测流水线；
+  \item 新增结果汇总工具，支持中间进度与最终汇总；
+  \item 识别漏检恶化根因，转入决策层受控调参；
+  \item 编写调参脚本并加入无效样本重试与阈值过滤。
+\end{enumerate}
+
+\section*{附录B：与论文撰写直接相关的要点提纲}
+\begin{itemize}
+  \item \textbf{问题定义：} 海况扰动下，多源感知结果不一致导致规划风险上升；
+  \item \textbf{方法核心：} 学习分支、启发式分支、物理分支在证据层融合并引入时序记忆；
+  \item \textbf{实验设置：} 静态障碍场景、分级退化、5 随机种子、路径安全评估；
+  \item \textbf{关键发现：} 融合可稳健降低误判/虚警，但阈值策略需防止漏检抬升；
+  \item \textbf{工程贡献：} 一套可复现、可扩展、可落地的评测与调参工具链。
+\end{itemize}
+
+\end{document}
